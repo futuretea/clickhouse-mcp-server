@@ -16,17 +16,15 @@ import (
 
 // StaticConfig contains configuration that is fixed when the server starts.
 type StaticConfig struct {
-	Port                int              `mapstructure:"port"`
-	Listen              string           `mapstructure:"listen"`
-	SSEBaseURL          string           `mapstructure:"sse_base_url"`
-	LogLevel            string           `mapstructure:"log_level"`
-	EnabledTools        []string         `mapstructure:"enabled_tools"`
-	DisabledTools       []string         `mapstructure:"disabled_tools"`
-	EnabledDomains      []string         `mapstructure:"enabled_domains"`
-	DisabledDomains     []string         `mapstructure:"disabled_domains"`
-	BlankEnabledTools   bool             `mapstructure:"-"`
-	BlankEnabledDomains bool             `mapstructure:"-"`
-	ClickHouse          ClickHouseConfig `mapstructure:"clickhouse"`
+	Port            int              `mapstructure:"port"`
+	Listen          string           `mapstructure:"listen"`
+	SSEBaseURL      string           `mapstructure:"sse_base_url"`
+	LogLevel        string           `mapstructure:"log_level"`
+	EnabledTools    []string         `mapstructure:"enabled_tools"`
+	DisabledTools   []string         `mapstructure:"disabled_tools"`
+	EnabledDomains  []string         `mapstructure:"enabled_domains"`
+	DisabledDomains []string         `mapstructure:"disabled_domains"`
+	ClickHouse      ClickHouseConfig `mapstructure:"clickhouse"`
 
 	// AllowUnsafeDatabaseRole skips only the startup service-account privilege
 	// rejection. Connection and grant-probe failures still abort startup.
@@ -144,10 +142,9 @@ func LoadConfig(configPath string, v *viper.Viper) (*StaticConfig, error) {
 	if cfg.ClickHouse.Database == "" {
 		cfg.ClickHouse.Database = "default"
 	}
-	cfg.EnabledTools, cfg.BlankEnabledTools = normalizeAllowlist(cfg.EnabledTools)
-	cfg.DisabledTools = normalizeStringSlice(cfg.DisabledTools)
-	cfg.EnabledDomains, cfg.BlankEnabledDomains = normalizeAllowlist(cfg.EnabledDomains)
-	cfg.DisabledDomains = normalizeStringSlice(cfg.DisabledDomains)
+	if err := cfg.normalizeFilters(); err != nil {
+		return nil, err
+	}
 
 	if err := cfg.Validate(); err != nil {
 		return nil, err
@@ -170,9 +167,23 @@ func loadMaskingPolicy(v *viper.Viper) (masking.Policy, error) {
 	return masking.ParseRaw(v.Get("masking"))
 }
 
-func normalizeAllowlist(values []string) ([]string, bool) {
-	normalized := normalizeStringSlice(values)
-	return normalized, len(values) > 0 && len(normalized) == 0
+func (c *StaticConfig) normalizeFilters() error {
+	for _, filter := range []struct {
+		name   string
+		values *[]string
+	}{
+		{"enabled_tools", &c.EnabledTools},
+		{"disabled_tools", &c.DisabledTools},
+		{"enabled_domains", &c.EnabledDomains},
+		{"disabled_domains", &c.DisabledDomains},
+	} {
+		names := normalizeStringSlice(*filter.values)
+		if len(*filter.values) > 0 && len(names) == 0 {
+			return fmt.Errorf("%s contains no names", filter.name)
+		}
+		*filter.values = names
+	}
+	return nil
 }
 
 func normalizeStringSlice(values []string) []string {

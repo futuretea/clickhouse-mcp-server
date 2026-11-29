@@ -44,24 +44,14 @@ func TestFilterTools(t *testing.T) {
 			want: nil,
 		},
 		{
-			name: "blank allowlist matches nothing",
-			opts: toolset.FilterOptions{BlankEnabledTools: true},
-			want: nil,
-		},
-		{
-			name: "blank domain allowlist matches nothing",
-			opts: toolset.FilterOptions{BlankEnabledDomains: true},
-			want: nil,
-		},
-		{
 			name: "blank name beside a real tool keeps the tool",
 			opts: toolset.FilterOptions{EnabledTools: []string{"ping", " "}},
 			want: []string{"ping"},
 		},
 		{
-			name: "blank denylist removes nothing",
-			opts: toolset.FilterOptions{DisabledTools: []string{" ", ""}},
-			want: []string{"echo", "ping", "other"},
+			name: "blank name beside a disabled tool removes the tool",
+			opts: toolset.FilterOptions{DisabledTools: []string{"ping", " "}},
+			want: []string{"echo", "other"},
 		},
 	}
 

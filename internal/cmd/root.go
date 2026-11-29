@@ -6,6 +6,7 @@ import (
 	"io"
 
 	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
 	"github.com/spf13/viper"
 
 	"github.com/futuretea/clickhouse-mcp-server/internal/toolcatalog"
@@ -56,26 +57,25 @@ func addCommonFlags(command *cobra.Command, cfgFile *string) {
 	flags.StringSlice("disable-domains", []string{}, "comma-separated list of tool domains to disable")
 }
 
-func bindCommonFlags(v *viper.Viper, cmd *cobra.Command) error {
+var filterFlagNames = map[string]string{
+	"enabled_tools":    "enabled-tools",
+	"disabled_tools":   "disabled-tools",
+	"enabled_domains":  "enable-domains",
+	"disabled_domains": "disable-domains",
+}
+
+func applyFilterFlags(v *viper.Viper, cmd *cobra.Command) {
 	flags := cmd.Root().PersistentFlags()
-	bindings := map[string]string{
-		"enabled_tools":    "enabled-tools",
-		"disabled_tools":   "disabled-tools",
-		"enabled_domains":  "enable-domains",
-		"disabled_domains": "disable-domains",
-	}
-	for key, flag := range bindings {
-		if err := v.BindPFlag(key, flags.Lookup(flag)); err != nil {
-			return fmt.Errorf("bind flag %s: %w", flag, err)
+	for key, name := range filterFlagNames {
+		if flags.Changed(name) {
+			// Viper's CSV round trip would collapse a single empty name into an empty list.
+			v.Set(key, flags.Lookup(name).Value.(pflag.SliceValue).GetSlice())
 		}
 	}
-	return nil
 }
 
 func loadCLIConfig(cmd *cobra.Command, cfgFile string, v *viper.Viper) (*config.StaticConfig, error) {
-	if err := bindCommonFlags(v, cmd); err != nil {
-		return nil, err
-	}
+	applyFilterFlags(v, cmd)
 	cfg, err := config.LoadConfig(cfgFile, v)
 	if err != nil {
 		return nil, fmt.Errorf("load config: %w", err)
@@ -126,12 +126,10 @@ func buildToolCatalog(cfg *config.StaticConfig) ([]toolset.ServerTool, error) {
 
 func buildToolCatalogForToolsets(cfg *config.StaticConfig, toolsets []toolset.Toolset) ([]toolset.ServerTool, error) {
 	return toolcatalog.Build(toolsets, toolset.FilterOptions{
-		EnabledTools:        cfg.EnabledTools,
-		BlankEnabledTools:   cfg.BlankEnabledTools,
-		DisabledTools:       cfg.DisabledTools,
-		EnabledDomains:      cfg.EnabledDomains,
-		BlankEnabledDomains: cfg.BlankEnabledDomains,
-		DisabledDomains:     cfg.DisabledDomains,
+		EnabledTools:    cfg.EnabledTools,
+		DisabledTools:   cfg.DisabledTools,
+		EnabledDomains:  cfg.EnabledDomains,
+		DisabledDomains: cfg.DisabledDomains,
 	})
 }
 

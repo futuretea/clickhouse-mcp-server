@@ -26,9 +26,7 @@ func newMCPCommand(streams IOStreams, cfgFile *string, v *viper.Viper) *cobra.Co
   # HTTP mode on a custom listen address
   clickhouse-mcp-server mcp --config config.yaml --port 8080 --listen 127.0.0.1`,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if err := bindCommonFlags(v, cmd); err != nil {
-				return err
-			}
+			applyFilterFlags(v, cmd)
 			if err := bindMCPFlags(v, cmd); err != nil {
 				return err
 			}

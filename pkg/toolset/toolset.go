@@ -26,12 +26,10 @@ type ToolHandler func(ctx context.Context, params map[string]any) (string, error
 
 // FilterOptions controls which tools are exposed.
 type FilterOptions struct {
-	EnabledTools        []string
-	BlankEnabledTools   bool
-	DisabledTools       []string
-	EnabledDomains      []string
-	BlankEnabledDomains bool
-	DisabledDomains     []string
+	EnabledTools    []string
+	DisabledTools   []string
+	EnabledDomains  []string
+	DisabledDomains []string
 }
 
 // FilterTools applies enable/disable lists for tools and domains.
@@ -46,7 +44,7 @@ func FilterTools(tools []ServerTool, opts FilterOptions) []ServerTool {
 		name := tool.Tool.Name
 		domain := tool.Domain
 
-		if opts.BlankEnabledTools || len(enabledTools) > 0 {
+		if len(enabledTools) > 0 {
 			if _, ok := enabledTools[name]; !ok {
 				continue
 			}
@@ -54,7 +52,7 @@ func FilterTools(tools []ServerTool, opts FilterOptions) []ServerTool {
 		if _, ok := disabledTools[name]; ok {
 			continue
 		}
-		if opts.BlankEnabledDomains || len(enabledDomains) > 0 {
+		if len(enabledDomains) > 0 {
 			if _, ok := enabledDomains[domain]; !ok {
 				continue
 			}

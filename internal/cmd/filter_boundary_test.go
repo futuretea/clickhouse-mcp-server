@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -13,102 +14,79 @@ import (
 	clickhousetoolset "github.com/futuretea/clickhouse-mcp-server/pkg/toolset/clickhouse"
 )
 
-func TestBlankAllowlistDoesNotExposeTheCatalog(t *testing.T) {
-	cases := []struct {
+func TestConfigCheckRejectsBlankFilters(t *testing.T) {
+	for _, filter := range []struct{ field, flag string }{
+		{"enabled_tools", "--enabled-tools"},
+		{"disabled_tools", "--disabled-tools"},
+		{"enabled_domains", "--enable-domains"},
+		{"disabled_domains", "--disable-domains"},
+	} {
+		t.Run(filter.field, func(t *testing.T) {
+			clearConfigEnvironment(t)
+			setConfigCheckAddress(t, "127.0.0.1:8123")
+			for _, tc := range []struct{ name, yaml, env, flag string }{
+				{name: "YAML list", yaml: `["", " "]`},
+				{name: "YAML scalar", yaml: `" "`},
+				{name: "environment whitespace", env: " "},
+				{name: "environment separators", env: ","},
+				{name: "flag whitespace", flag: " "},
+				{name: "flag separators", flag: ","},
+				{name: "flag single empty entry", flag: `""`},
+			} {
+				t.Run(tc.name, func(t *testing.T) {
+					args := []string{"config", "check"}
+					if tc.yaml != "" {
+						path := writeConfigCheckYAML(t, filter.field+": "+tc.yaml+"\n")
+						args = append(args, "--config", path)
+					}
+					if tc.env != "" {
+						t.Setenv("MCP_"+strings.ToUpper(filter.field), tc.env)
+					}
+					if tc.flag != "" {
+						args = append(args, filter.flag+"="+tc.flag)
+					}
+					_, _, err := runCommand(t, args...)
+					want := "load config: " + filter.field + " contains no names"
+					if err == nil || err.Error() != want {
+						t.Fatalf("config check error = %v, want %q", err, want)
+					}
+				})
+			}
+		})
+	}
+}
+
+func TestEmptyAndMixedToolFilters(t *testing.T) {
+	clearConfigEnvironment(t)
+	setConfigCheckAddress(t, "127.0.0.1:8123")
+	const query = "clickhouse_query"
+	for _, tc := range []struct {
 		name string
 		yaml string
-		env  map[string]string
+		env  string
 		args []string
 		want []string
 	}{
-		{
-			name: "yaml blank tool names",
-			yaml: "clickhouse:\n  address: 127.0.0.1:8123\nenabled_tools: [\" \", \"\"]\n",
-			want: nil,
-		},
-		{
-			name: "yaml blank tool string",
-			yaml: "clickhouse:\n  address: 127.0.0.1:8123\nenabled_tools: \" \"\n",
-			want: nil,
-		},
-		{
-			name: "yaml blank domains",
-			yaml: "clickhouse:\n  address: 127.0.0.1:8123\nenabled_domains: [\" \", \"\"]\n",
-			want: nil,
-		},
-		{
-			name: "yaml empty list stays open",
-			yaml: "clickhouse:\n  address: 127.0.0.1:8123\nenabled_tools: []\n",
-			want: allClickHouseTools,
-		},
-		{
-			name: "empty environment preserves yaml",
-			yaml: "clickhouse:\n  address: 127.0.0.1:8123\nenabled_tools: [clickhouse_query]\n",
-			env:  map[string]string{"MCP_ENABLED_TOOLS": ""},
-			want: []string{"clickhouse_query"},
-		},
-		{
-			name: "blank environment does not reopen the catalog",
-			yaml: "clickhouse:\n  address: 127.0.0.1:8123\nenabled_tools: [clickhouse_query]\n",
-			env:  map[string]string{"MCP_ENABLED_TOOLS": " "},
-			want: nil,
-		},
-		{
-			name: "comma environment does not reopen the catalog",
-			yaml: "clickhouse:\n  address: 127.0.0.1:8123\nenabled_tools: [clickhouse_query]\n",
-			env:  map[string]string{"MCP_ENABLED_TOOLS": ","},
-			want: nil,
-		},
-		{
-			name: "mixed yaml keeps the real name",
-			yaml: "clickhouse:\n  address: 127.0.0.1:8123\nenabled_tools: [\"clickhouse_query\", \" \"]\n",
-			want: []string{"clickhouse_query"},
-		},
-		{
-			name: "mixed environment keeps the real name",
-			env: map[string]string{
-				"MCP_CLICKHOUSE_ADDRESS": "127.0.0.1:8123",
-				"MCP_ENABLED_TOOLS":      "clickhouse_query, ",
-			},
-			want: []string{"clickhouse_query"},
-		},
-		{
-			name: "explicit empty flag clears yaml",
-			yaml: "clickhouse:\n  address: 127.0.0.1:8123\nenabled_tools: [clickhouse_query]\n",
-			args: []string{"--enabled-tools="},
-			want: allClickHouseTools,
-		},
-		{
-			name: "mixed flag keeps the real name",
-			yaml: "clickhouse:\n  address: 127.0.0.1:8123\n",
-			args: []string{"--enabled-tools", "clickhouse_query,"},
-			want: []string{"clickhouse_query"},
-		},
-		{
-			name: "blank denylist removes nothing",
-			yaml: "clickhouse:\n  address: 127.0.0.1:8123\ndisabled_tools: [\" \", \"\"]\ndisabled_domains: [\" \"]\n",
-			want: allClickHouseTools,
-		},
-	}
-
-	for _, testCase := range cases {
-		t.Run(testCase.name, func(t *testing.T) {
-			clearConfigEnvironment(t)
-			args := append([]string{}, testCase.args...)
-			if testCase.yaml != "" {
-				args = append(args, "--config", writeConfigCheckYAML(t, testCase.yaml))
+		{name: "empty YAML list", yaml: "[]", want: allClickHouseTools},
+		{name: "empty environment preserves YAML", yaml: "[clickhouse_query]", want: []string{query}},
+		{name: "explicit empty flag clears lower sources", yaml: "[clickhouse_query]", env: " ", args: []string{"--enabled-tools="}, want: allClickHouseTools},
+		{name: "mixed YAML", yaml: `[" clickhouse_query ", ""]`, want: []string{query}},
+		{name: "mixed environment overrides YAML", yaml: `[" "]`, env: "clickhouse_query, ", want: []string{query}},
+		{name: "mixed flag", args: []string{"--enabled-tools=clickhouse_query,"}, want: []string{query}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("MCP_ENABLED_TOOLS", tc.env)
+			args := []string{"tools", "list", "--json"}
+			if tc.yaml != "" {
+				path := writeConfigCheckYAML(t, "enabled_tools: "+tc.yaml+"\n")
+				args = append(args, "--config", path)
 			}
-			for key, value := range testCase.env {
-				t.Setenv(key, value)
-			}
-			args = append(args, "tools", "list", "--json")
-			out, errOut, err := runCommand(t, args...)
+			out, _, err := runCommand(t, append(args, tc.args...)...)
 			if err != nil {
-				t.Fatalf("tools list: %v stderr=%q", err, errOut)
+				t.Fatalf("tools list: %v", err)
 			}
-			got := listedToolNames(t, out)
-			if strings.Join(got, ",") != strings.Join(testCase.want, ",") {
-				t.Fatalf("tools = %v, want %v", got, testCase.want)
+			if got := listedToolNames(t, out); !slices.Equal(got, tc.want) {
+				t.Fatalf("tools = %v, want %v", got, tc.want)
 			}
 		})
 	}
@@ -176,9 +154,9 @@ func TestAcceptedToolCallStillOpensTheBackend(t *testing.T) {
 	}
 }
 
-func TestMCPBlankAllowlistStopsBeforeTheBackend(t *testing.T) {
+func TestMCPRejectsFiltersBeforeOpeningTheBackend(t *testing.T) {
 	clearConfigEnvironment(t)
-	path := writeConfigCheckYAML(t, "clickhouse:\n  address: 127.0.0.1:8123\nenabled_tools: [\" \"]\n")
+	setConfigCheckAddress(t, "127.0.0.1:8123")
 	opens := 0
 	previous := runtimeToolsetsOverride
 	runtimeToolsetsOverride = func(context.Context, *config.StaticConfig) ([]toolset.Toolset, error) {
@@ -187,12 +165,17 @@ func TestMCPBlankAllowlistStopsBeforeTheBackend(t *testing.T) {
 	}
 	t.Cleanup(func() { runtimeToolsetsOverride = previous })
 
-	_, errOut, err := runCommand(t, "--config", path, "mcp")
-	if opens != 0 {
-		t.Fatalf("backend opens = %d, want 0 stderr=%q err=%v", opens, errOut, err)
-	}
-	if err == nil || !strings.Contains(err.Error(), "no tools registered") {
-		t.Fatalf("error = %v, want no tools registered", err)
+	for _, tc := range []struct{ filter, want string }{
+		{" ", "enabled_tools contains no names"},
+		{"missing", "no tools registered"},
+	} {
+		_, _, err := runCommand(t, "mcp", "--enabled-tools="+tc.filter)
+		if opens != 0 {
+			t.Fatalf("filter %q: backend opens = %d, want 0", tc.filter, opens)
+		}
+		if err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Fatalf("filter %q: error = %v, want %q", tc.filter, err, tc.want)
+		}
 	}
 }
 
