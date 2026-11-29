@@ -43,6 +43,16 @@ func TestFilterTools(t *testing.T) {
 			opts: toolset.FilterOptions{EnabledTools: []string{"missing"}},
 			want: nil,
 		},
+		{
+			name: "blank name beside a real tool keeps the tool",
+			opts: toolset.FilterOptions{EnabledTools: []string{"ping", " "}},
+			want: []string{"ping"},
+		},
+		{
+			name: "blank name beside a disabled tool removes the tool",
+			opts: toolset.FilterOptions{DisabledTools: []string{"ping", " "}},
+			want: []string{"echo", "other"},
+		},
 	}
 
 	for _, tt := range tests {

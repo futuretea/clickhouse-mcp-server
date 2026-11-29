@@ -26,9 +26,7 @@ func newMCPCommand(streams IOStreams, cfgFile *string, v *viper.Viper) *cobra.Co
   # HTTP mode on a custom listen address
   clickhouse-mcp-server mcp --config config.yaml --port 8080 --listen 127.0.0.1`,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if err := bindCommonFlags(v, cmd); err != nil {
-				return err
-			}
+			applyFilterFlags(v, cmd)
 			if err := bindMCPFlags(v, cmd); err != nil {
 				return err
 			}
@@ -68,6 +66,14 @@ func runServer(ctx context.Context, cfgFile string, streams IOStreams, v *viper.
 		logging.Disable()
 	} else if err := logging.Initialize(cfg.LogLevel, streams.ErrOut); err != nil {
 		return fmt.Errorf("initialize logging: %w", err)
+	}
+
+	tools, err := buildToolCatalog(cfg)
+	if err != nil {
+		return err
+	}
+	if len(tools) == 0 {
+		return fmt.Errorf("no tools registered; check enabled_tools / disabled_tools / domain filters")
 	}
 
 	toolsets, err := runtimeToolsets(ctx, cfg)

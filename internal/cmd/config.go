@@ -143,7 +143,7 @@ func maskingSource(v *viper.Viper) string {
 }
 
 func configValueSource(cmd *cobra.Command, v *viper.Viper, key, environmentKey, value string) string {
-	if flagName, ok := configFlagNames[key]; ok && cmd.Root().PersistentFlags().Changed(flagName) {
+	if flagName, ok := filterFlagNames[key]; ok && cmd.Root().PersistentFlags().Changed(flagName) {
 		return "flag"
 	}
 	if environmentValue, ok := os.LookupEnv(environmentKey); ok && environmentValue != "" {
@@ -159,13 +159,6 @@ func configValueSource(cmd *cobra.Command, v *viper.Viper, key, environmentKey, 
 		return "YAML"
 	}
 	return "default"
-}
-
-var configFlagNames = map[string]string{
-	"enabled_tools":    "enabled-tools",
-	"disabled_tools":   "disabled-tools",
-	"enabled_domains":  "enable-domains",
-	"disabled_domains": "disable-domains",
 }
 
 func passwordStatus(password string) string {
@@ -220,6 +213,11 @@ func writeConfigPath(output interface{ Write([]byte) (int, error) }, root *cobra
 
 func safeConfigLoadError(err error) error {
 	message := err.Error()
+	for field := range filterFlagNames {
+		if message == "load config: "+field+" contains no names" {
+			return err
+		}
+	}
 	if message == "load config: "+masking.InvalidConfigMessage || message == masking.InvalidConfigMessage {
 		return errors.New(masking.InvalidConfigMessage)
 	}

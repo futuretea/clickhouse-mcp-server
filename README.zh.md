@@ -287,11 +287,13 @@ MCP_CLICKHOUSE_ADDRESS=127.0.0.1:8123 \
   ./bin/clickhouse-mcp-server tools list --json
 ```
 
-`tools describe` 和 `tools describe <name> --json` 也只使用工具目录。`tools call` 会连接并执行启动检查。
+`tools describe` 和 `tools describe <name> --json` 也只使用工具目录。`tools call` 会在连接之前检查参数。参数通过后才会连接并执行启动检查。
 
 `tools describe` 和 `tools call` 会拒绝缺失的名字，以及被过滤去掉的名字。错误里包含这个名字。对于名字 `missing`，错误是 `unknown tool "missing"; run 'clickhouse-mcp-server tools list' to see available tools`。对缺失或被过滤名字的 MCP `tools/call` 由本服务器使用的 MCP 库回答。那条消息是 `tool 'missing' not found: tool not found`。它也包含请求的名字。CLI 文本和 MCP 文本不一样。
 
-空的 `enabled_tools` 表示全部工具。非空列表是允许列表。`disabled_tools` 再按名字去掉工具。域过滤对域 `clickhouse` 使用同样的顺序。如果过滤后一个工具都不剩，`mcp` 退出并打印：
+四个过滤字段（`enabled_tools`、`disabled_tools`、`enabled_domains` 和 `disabled_domains`）只要有条目，就必须至少包含一个名称。例如，`disabled_tools: ["", " "]` 会导致配置加载失败，并报告 `disabled_tools contains no names`。环境变量和命令行参数也遵循这条规则。名称两端的空白会被去掉，与名称混在一起的空白条目会被忽略。
+
+YAML 空列表（`[]`）表示该字段不限制工具。空环境变量保留 YAML 值或默认值。显式传入空参数（如 `--enabled-tools=`）会清空该字段。工具和域的允许列表按名称筛选，禁用列表移除匹配项。如果有效的过滤条件移除了全部工具，`mcp` 会在连接前退出并报告以下错误。
 
 ```text
 no tools registered; check enabled_tools / disabled_tools / domain filters

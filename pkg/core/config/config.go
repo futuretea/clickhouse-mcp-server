@@ -142,10 +142,9 @@ func LoadConfig(configPath string, v *viper.Viper) (*StaticConfig, error) {
 	if cfg.ClickHouse.Database == "" {
 		cfg.ClickHouse.Database = "default"
 	}
-	cfg.EnabledTools = normalizeStringSlice(cfg.EnabledTools)
-	cfg.DisabledTools = normalizeStringSlice(cfg.DisabledTools)
-	cfg.EnabledDomains = normalizeStringSlice(cfg.EnabledDomains)
-	cfg.DisabledDomains = normalizeStringSlice(cfg.DisabledDomains)
+	if err := cfg.normalizeFilters(); err != nil {
+		return nil, err
+	}
 
 	if err := cfg.Validate(); err != nil {
 		return nil, err
@@ -166,6 +165,25 @@ func loadMaskingPolicy(v *viper.Viper) (masking.Policy, error) {
 		return masking.Disabled(), nil
 	}
 	return masking.ParseRaw(v.Get("masking"))
+}
+
+func (c *StaticConfig) normalizeFilters() error {
+	for _, filter := range []struct {
+		name   string
+		values *[]string
+	}{
+		{"enabled_tools", &c.EnabledTools},
+		{"disabled_tools", &c.DisabledTools},
+		{"enabled_domains", &c.EnabledDomains},
+		{"disabled_domains", &c.DisabledDomains},
+	} {
+		names := normalizeStringSlice(*filter.values)
+		if len(*filter.values) > 0 && len(names) == 0 {
+			return fmt.Errorf("%s contains no names", filter.name)
+		}
+		*filter.values = names
+	}
+	return nil
 }
 
 func normalizeStringSlice(values []string) []string {
